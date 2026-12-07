@@ -19,7 +19,7 @@ use color::Color;
 use hittable::{HitRecord, Hittable};
 use ray::Ray;
 use scenes::Light;
-use vec3::Vec3;
+use vec3::{Point3, Vec3};
 
 // Éclairage direct : au lieu d'attendre qu'un rebond tombe sur la lampe par hasard,
 // on tire un rayon vers elle. Renvoie la lumière reçue au point `rec.p`.
@@ -122,12 +122,28 @@ fn ray_color(
 // Affiche les instructions d'utilisation du programme, en cas d'erreur dans le terminal.
 fn usage() -> String {
     format!(
-        "Usage: cargo run --release -- [--scene <nom>] [--width <pixels>] [--samples <n>] > image.ppm\n\
-         \x20 --scene    scène à rendre : {} (défaut : all)\n\
-         \x20 --width    largeur de l'image, la hauteur suit en 4/3 (défaut : 800, soit 800x600)\n\
-         \x20 --samples  nombre de rayons par pixel (défaut : 200)",
+        "Usage: cargo run --release -- [--scene <nom>] [--width <pixels>] [--samples <n>]\n\
+         \x20      [--lookfrom x,y,z] [--lookat x,y,z] [--fov <degrés>] > image.ppm\n\
+         \x20 --scene     scène à rendre : {} (défaut : all)\n\
+         \x20 --width     largeur de l'image, la hauteur suit en 4/3 (défaut : 800, soit 800x600)\n\
+         \x20 --samples   nombre de rayons par pixel (défaut : 200)\n\
+         \x20 --lookfrom  position de la caméra, ex. 0,2.5,7 (défaut : celle de la scène)\n\
+         \x20 --lookat    point visé par la caméra, ex. 0,0.8,0 (défaut : celui de la scène)\n\
+         \x20 --fov       champ de vision vertical en degrés, plus petit = zoom (défaut : celui de la scène)",
         scenes::SCENE_NAMES.join(", ")
     )
+}
+
+// Lit un point écrit "x,y,z" (ex. "0,2.5,7"). Renvoie None si ce n'est pas exactement 3 nombres.
+fn parse_point(text: &str) -> Option<Point3> {
+    let values: Vec<f64> = text
+        .split(',')
+        .map(|v| v.trim().parse().ok())
+        .collect::<Option<Vec<f64>>>()?;
+    match values[..] {
+        [x, y, z] => Some(Point3::new(x, y, z)),
+        _ => None,
+    }
 }
 
 // Si échec, affiche un message d'erreur et les instructions d'utilisation, puis quitte le programme.
@@ -144,6 +160,10 @@ fn main () {
     let mut image_width: i32 = 800; // Largeur de l'image en pixels.
     let mut samples_per_pixel: i32 = 200; // Nombre de rayons par pixel, pour lisser l'image et réduire le bruit.
     let mut scene_name = String::from("all"); // Nom de la scène à produire, par défaut "all".
+    // Réglages de caméra donnés dans le terminal. "None" = on garde ceux de la scène.
+    let mut lookfrom: Option<Point3> = None;
+    let mut lookat: Option<Point3> = None;
+    let mut vfov: Option<f64> = None;
 
     // Arguments de la ligne de commande entrée dans le terminal.
     let mut args = std::env::args().skip(1);
@@ -161,6 +181,18 @@ fn main () {
                 Some(value) if value > 0 => samples_per_pixel = value,
                 _ => fail("--samples attend un entier supérieur à 0."),
             },
+            "--lookfrom" => match args.next().as_deref().and_then(parse_point) {
+                Some(value) => lookfrom = Some(value),
+                None => fail("--lookfrom attend une position x,y,z (ex. 0,2.5,7)."),
+            },
+            "--lookat" => match args.next().as_deref().and_then(parse_point) {
+                Some(value) => lookat = Some(value),
+                None => fail("--lookat attend un point x,y,z (ex. 0,0.8,0)."),
+            },
+            "--fov" => match args.next().and_then(|v| v.parse::<f64>().ok()) {
+                Some(value) if value > 0.0 && value < 180.0 => vfov = Some(value),
+                _ => fail("--fov attend un angle en degrés, entre 0 et 180 (exclus)."),
+            },
             "--help" | "-h" => {
                 eprintln!("{}", usage());
                 return;
@@ -172,12 +204,30 @@ fn main () {
     let image_height = ((image_width as f64 / ASPECT_RATIO) as i32).max(2);
 
     // World, Camera
-    let scene = match scenes::by_name(&scene_name, ASPECT_RATIO) {
+    let mut scene = match scenes::by_name(&scene_name) {
         Some(scene) => scene,
         None => fail(&format!("Scène inconnue : {}", scene_name)),
     };
     let world = scene.world;
-    let cam = scene.camera;
+
+    // Les options du terminal remplacent les réglages de caméra de la scène.
+    let setup = &mut scene.camera;
+    if lookfrom.is_some() || lookat.is_some() {
+        setup.lookfrom = lookfrom.unwrap_or(setup.lookfrom);
+        setup.lookat = lookat.unwrap_or(setup.lookat);
+        // La caméra ne peut pas viser l'endroit où elle se trouve : aucune direction ne serait définie.
+        if (setup.lookfrom - setup.lookat).length() < 1e-9 {
+            fail("--lookfrom et --lookat doivent être deux points différents.");
+        }
+        // Avec du flou (aperture > 0), la netteté suit le nouveau point visé.
+        if setup.aperture > 0.0 {
+            setup.focus_dist = (setup.lookfrom - setup.lookat).length();
+        }
+    }
+    if let Some(value) = vfov {
+        setup.vfov = value;
+    }
+    let cam = scene.camera.build(ASPECT_RATIO);
     let light = scene.light.as_ref();
 
     // Écriture de l'en-tête du fichier PPM dans le terminal, pour que le programme puisse être redirigé vers un fichier image.

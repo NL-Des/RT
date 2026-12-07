@@ -23,28 +23,45 @@ pub struct Light {
 // Regroupe tout ce qu'il faut pour réaliser un rendu.
 pub struct Scene {
     pub world: HittableList, // La liste de tous les objets sur lesquels la lumière peut s'arrêter ou rebondir.
-    pub camera: Camera, // La position de notre point de vision.
+    pub camera: CameraSetup, // La position de notre point de vision.
     pub ambient: f64, // Luminosité du ciel : 0.0 = nuit noire, 1.0 = plein jour
     pub light: Option<Light>, // La lampe, "None" si elle n'y est pas.
 }
 
+// Réglages de la caméra d'une scène. Ils sont gardés tels quels (et non une Camera déjà construite)
+// pour que les options --lookfrom, --lookat et --fov puissent en remplacer un seul.
+pub struct CameraSetup {
+    pub lookfrom: Point3, // Position de la caméra.
+    pub lookat: Point3, // Point visé, au centre de l'image.
+    pub vfov: f64, // Champ de vision vertical, en degrés. Plus petit = zoom.
+    pub aperture: f64, // Ouverture de la lentille : 0.0 = image entièrement nette.
+    pub focus_dist: f64, // Distance à laquelle l'image est nette (utile seulement si aperture > 0).
+}
+
+impl CameraSetup {
+    // Construit la caméra, avec "y" comme direction du haut.
+    pub fn build(&self, aspect_ratio: f64) -> Camera {
+        let vup = Vec3::new(0.0, 1.0, 0.0);
+        Camera::new(self.lookfrom, self.lookat, vup, self.vfov, aspect_ratio, self.aperture, self.focus_dist)
+    }
+}
+
 // La fonction utilise match, pour trouver la scène qui correspond, depuis l'information de la commande dans le terminal.
 // Qui est amenée jusqu'ici.
-pub fn by_name(name: &str, aspect_ratio: f64) -> Option<Scene> {
+pub fn by_name(name: &str) -> Option<Scene> {
     match name {
-        "sphere" => Some(sphere(aspect_ratio)),
-        "plane_cube" => Some(plane_cube(aspect_ratio)),
-        "all" => Some(all(aspect_ratio)),
-        "all_alt" => Some(all_alt(aspect_ratio)),
-        "random" => Some(random(aspect_ratio)),
+        "sphere" => Some(sphere()),
+        "plane_cube" => Some(plane_cube()),
+        "all" => Some(all()),
+        "all_alt" => Some(all_alt()),
+        "random" => Some(random()),
         _ => None,
     }
 }
 
-// Caméra nette placée en "lookfrom" et visant "lookat". "vfov" et "aspect_ratio" servent à la nette de l'image, pour le spectateur.
-fn camera(lookfrom: Point3, lookat: Point3, vfov: f64, aspect_ratio: f64) -> Camera {
-    let vup = Vec3::new(0.0, 1.0, 0.0);
-    Camera::new(lookfrom, lookat, vup, vfov, aspect_ratio, 0.0, 1.0)
+// Caméra nette placée en "lookfrom" et visant "lookat". "vfov" règle le zoom.
+fn camera(lookfrom: Point3, lookat: Point3, vfov: f64) -> CameraSetup {
+    CameraSetup { lookfrom, lookat, vfov, aperture: 0.0, focus_dist: 1.0 }
 }
 
 // Ceci ajoute le sol, le plan infini, avec un matériau gris mat.
@@ -69,7 +86,7 @@ fn add_light(world: &mut HittableList, position: Point3, intensity: f64) -> Ligh
 }
 
 // Scène 1 : une sphère.
-fn sphere(aspect_ratio: f64) -> Scene {
+fn sphere() -> Scene {
     let mut world = HittableList::new();
     add_ground(&mut world);
 
@@ -88,7 +105,6 @@ fn sphere(aspect_ratio: f64) -> Scene {
             Point3::new(0.0, 2.5, 7.0),
             Point3::new(0.0, 0.8, 0.0),
             35.0,
-            aspect_ratio,
         ),
         ambient: 0.3,
         light: Some(light),
@@ -96,7 +112,7 @@ fn sphere(aspect_ratio: f64) -> Scene {
 }
 
 // Scène 2 : un cube.
-fn plane_cube(aspect_ratio: f64) -> Scene {
+fn plane_cube() -> Scene {
     let mut world = HittableList::new();
     add_ground(&mut world);
 
@@ -115,7 +131,6 @@ fn plane_cube(aspect_ratio: f64) -> Scene {
             Point3::new(3.5, 3.0, 6.0),
             Point3::new(0.0, 0.6, 0.0),
             35.0,
-            aspect_ratio,
         ),
         ambient: 0.1,
         light: Some(light),
@@ -155,7 +170,7 @@ fn all_objects() -> (HittableList, Light) {
 }
 
 // Scène 3 : tous les objets, vus de face.
-fn all(aspect_ratio: f64) -> Scene {
+fn all() -> Scene {
     let (world, light) = all_objects();
     Scene {
         world,
@@ -163,7 +178,6 @@ fn all(aspect_ratio: f64) -> Scene {
             Point3::new(0.0, 3.0, 9.0),
             Point3::new(0.0, 0.8, 0.0),
             35.0,
-            aspect_ratio,
         ),
         ambient: 0.3,
         light: Some(light),
@@ -171,7 +185,7 @@ fn all(aspect_ratio: f64) -> Scene {
 }
 
 // Scène 4 : la scène 3 vue depuis une autre position.
-fn all_alt(aspect_ratio: f64) -> Scene {
+fn all_alt() -> Scene {
     let (world, light) = all_objects();
     Scene {
         world,
@@ -179,7 +193,6 @@ fn all_alt(aspect_ratio: f64) -> Scene {
             Point3::new(7.0, 5.0, 6.0),
             Point3::new(0.0, 0.8, 0.0),
             35.0,
-            aspect_ratio,
         ),
         ambient: 0.3,
         light: Some(light),
@@ -187,7 +200,7 @@ fn all_alt(aspect_ratio: f64) -> Scene {
 }
 
 // Environs 480 petites sphères aléatoires et 3 grosses sphères.
-fn random(aspect_ratio: f64) -> Scene {
+fn random() -> Scene {
     let mut world = HittableList::new();
 
     let ground_material = Rc::new(Lambertian::new(Color::new(0.5, 0.5, 0.5)));
@@ -250,21 +263,18 @@ fn random(aspect_ratio: f64) -> Scene {
 
     let lookfrom = Point3::new(13.0, 2.0, 3.0);
     let lookat = Point3::new(0.0, 0.0, 0.0);
-    let vup = Point3::new(0.0, 1.0, 0.0);
     let dist_to_focus = 10.0;
     let aperture = 0.1;
 
     Scene {
         world,
-        camera: Camera::new(
+        camera: CameraSetup {
             lookfrom,
             lookat,
-            vup,
-            20.0,
-            aspect_ratio,
+            vfov: 20.0,
             aperture,
-            dist_to_focus,
-        ),
+            focus_dist: dist_to_focus,
+        },
         ambient: 1.0, // Éclairage par le ciel.
         light: None, // Notre point de vue n'est pas la source de lumière.
     }
