@@ -82,7 +82,7 @@ impl Hittable for Cube {
             }
         }
 
-        // Find the nearest root that lies in the acceptable range
+        // Trouve la première intersection valide dans l'intervalle [t_min, t_max].
         let (root, outward_normal) = if t_min < t_near && t_near < t_max {
             (t_near, near_normal)
         } else if t_min < t_far && t_far < t_max {
